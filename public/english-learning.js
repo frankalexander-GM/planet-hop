@@ -55,8 +55,7 @@
         var bank = banks[level] || banks.A2;
         var rng = random || Math.random;
         var deck = bank.slice();
-        // Fisher-Yates gives a shuffled deck and guarantees no repeats until
-        // the whole level bank has been used.
+
         for (var i = deck.length - 1; i > 0; i--) {
             var j = Math.floor(rng() * (i + 1));
             var temp = deck[i]; deck[i] = deck[j]; deck[j] = temp;

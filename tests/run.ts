@@ -1,12 +1,4 @@
-/**
- * Planet Hop — headless checks against the REAL game script.
- *
- * We pull the inline <script> out of public/index.html and run it against a
- * stub DOM with a recording canvas. That means these tests exercise the code
- * that actually ships, not a copy of it.
- *
- * Run:  bun run test
- */
+
 
 import { readFileSync } from 'fs'
 import { dirname, join } from 'path'
@@ -24,7 +16,6 @@ if (!script) {
   process.exit(1)
 }
 
-/* ---- hostile environment: no audio, no storage, no window.onload ---- */
 const NOOP = () => ({})
 const fonts = { load: () => Promise.resolve(), ready: Promise.resolve() }
 function makeEl() {
@@ -64,7 +55,6 @@ globalThis.localStorage = {
 } as any
 globalThis.requestAnimationFrame = () => 1
 
-/* ------------------------------- the checks ------------------------------- */
 const checks = `
 ;(async function () {
   // boot() waits for the handwriting fonts before the first frame, on

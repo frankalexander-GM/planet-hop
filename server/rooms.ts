@@ -1,47 +1,9 @@
-/**
- * ============================================================
- *  PLANET HOP — rooms (shared multiplayer relay + referee)
- * ============================================================
- *  Self-contained: plain WebSockets, zero dependencies. No database, no
- *  auth — pick a name, share a 4-letter room code, hop together.
- *
- *  Used by both servers (same logic, same protocol):
- *    server/net-server.ts  relay only (local dev, port 8902)
- *    server/web.ts         game + relay on ONE port (Docker / Coolify)
- *
- *  THE SCORING IDEA — nobody is eliminated:
- *    - The room shares one seed, so every player climbs the SAME chain of
- *      planets with the same cacti, leeches, galaxies and traps.
- *    - Stars are shared: a star on planet #N is worth +5 to whoever grabs
- *      it first. Server arbitrates by planet INDEX, so it works even when
- *      players have different screen sizes.
- *    - Medals by altitude (40m / 80m / 120m), awarded live. Rounds last five
- *      minutes, then every player is ranked by score. Falling just means you
- *      climb again — you are never out.
- *
- *  Planets are never transmitted: same seed + same index = same planet.
- *
- *  Protocol — one JSON object per message:
- *   C->S  {t:'hello'}                     -> S {t:'welcome', id}
- *   C->S  {t:'create', name}              -> S {t:'room', code, seed, ...}
- *   C->S  {t:'join', code, name}          -> S {t:'room', ...} | {t:'error', message}
- *   C->S  {t:'ready'}                     -> S {t:'go', seed, durationMs}
- *   C->S  {t:'pos', x, y, alt, planet, angle, air, score}
- *                                         -> S {t:'states', states:[...]}
- *   C->S  {t:'star', planet}              -> S {t:'starTaken', planet, by, score}
- *   C->S  {t:'rematch'}                   -> S {t:'reset'}
- *   S->*  {t:'players', players:[{id,name,color,score,alt,medal}]}
- *   S->*  {t:'medal', place, id, name}
- *   S->*  {t:'over', reason:'time', podium:[{place,id,name,score,alt}]}
- *   S->*  {t:'bye', id}
- */
 
-// Room size + pacing. Bump MAX_PLAYERS only with matching client colors.
+
 export const MAX_PLAYERS = 5;
 export const POS_PER_SECOND = 10;
 export const ROUND_DURATION_MS = 5 * 60 * 1000;
 
-/** Altitude in metres (the client counts 50 world px as one metre). */
 export const MEDALS = [40, 80, 120];
 export const MEDAL_NAMES = ['🥇 Gold', '🥈 Silver', '🥉 Bronze'];
 
@@ -73,8 +35,8 @@ export interface Player {
   color: string;
   x: number;
   y: number;
-  w: number;   // sender screen width: x travels as x/w so every
-  alt: number;   // metres climbed
+  w: number;
+  alt: number;
   planet: number | null;
   angle: number;
   air: boolean;
@@ -87,13 +49,13 @@ export interface Room {
   seed: number;
   players: Map<string, Player>;
   sockets: Map<string, any>;
-  /** planet index -> player name who claimed its star */
+
   stars: Map<number, string>;
-  /** medal place -> player name */
+
   medals: Map<number, string>;
-  /** planet index -> shared spin state (same rotation for all) */
+
   flips: Map<number, { n: number; rot: number; speed: number }>;
-  /** creator's player id */
+
   creatorId: string | null;
   over: boolean;
   started: boolean;
@@ -107,7 +69,7 @@ let nextId = 1;
 export function broadcast(room: Room, message: object) {
   const text = JSON.stringify(message);
   for (const ws of room.sockets.values()) {
-    try { ws.send(text); } catch { /* cleaned on close */ }
+    try { ws.send(text); } catch {   }
   }
 }
 
@@ -155,7 +117,6 @@ function pickColor(room: Room): string {
   return DOODLE_COLORS[(Math.random() * DOODLE_COLORS.length) | 0];
 }
 
-/** Live medals: first one to each altitude takes it, once per round. */
 function checkMedals(room: Room, player: Player) {
   for (let place = 0; place < MEDALS.length; place++) {
     if (room.medals.has(place)) continue;
@@ -199,7 +160,6 @@ function joinRoom(room: Room, ws: any, ctx: any, name: string) {
   announcePlayers(room);
 }
 
-// Bun websocket handlers — shared by net-server.ts and web.ts.
 export function wsOpen(ws: any) {
   ws.data = { id: null as string | null, room: null as Room | null, stamps: [] as number[] };
 }
@@ -269,8 +229,6 @@ export function wsMessage(ws: any, raw: any) {
     return;
   }
 
-  // Shared spin: whoever lands flips the planet for EVERYONE,
-  // so all screens rotate together with no distortion.
   if (msg.t === 'flip') {
     const planet = msg.planet;
     if (!Number.isInteger(planet) || planet < 0) return;
@@ -284,7 +242,6 @@ export function wsMessage(ws: any, raw: any) {
     return;
   }
 
-  // Catch-up for respawns: same spin state, no distortion.
   if (msg.t === 'sync') {
     ws.send(JSON.stringify({
       t: 'syncState',
@@ -300,8 +257,8 @@ export function wsMessage(ws: any, raw: any) {
       p.x = msg.x;
       p.y = msg.y;
     }
-    if (isNum(msg.w) && msg.w > 0) p.w = Math.min(msg.w, 5000); // screen width for x-normalizing
-    if (isNum(msg.alt) && msg.alt > p.alt) p.alt = Math.min(msg.alt, 9999); // best height kept
+    if (isNum(msg.w) && msg.w > 0) p.w = Math.min(msg.w, 5000);
+    if (isNum(msg.alt) && msg.alt > p.alt) p.alt = Math.min(msg.alt, 9999);
     if (isNum(msg.score) && Math.abs(msg.score) <= 1e6) p.score = msg.score;
     p.planet = Number.isInteger(msg.planet) ? msg.planet : null;
     p.angle = isNum(msg.angle) ? msg.angle : 0;
@@ -316,7 +273,7 @@ export function wsMessage(ws: any, raw: any) {
     if (!Number.isInteger(planet) || planet < 0) return;
     const p = room.players.get(id);
     if (!p || room.over) return;
-    if (room.stars.has(planet)) return; // first grab wins
+    if (room.stars.has(planet)) return;
     room.stars.set(planet, p.name);
     p.score += 5;
     broadcast(room, { t: 'starTaken', planet, by: p.name, score: p.score });
@@ -359,7 +316,7 @@ export function wsClose(ws: any) {
 }
 
 let loopsStarted = false;
-/** Room sweep + 10/s ghost broadcast. Call once per process. */
+
 export function startLoops() {
   if (loopsStarted) return;
   loopsStarted = true;
